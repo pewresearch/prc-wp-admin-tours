@@ -14,6 +14,7 @@ import { Icon } from '@prc/icons';
 /**
  * Internal Dependencies
  */
+import BrowserNotificationSubscription from './setup-fields/browser-notifications';
 import {
 	EditorPreferencesField,
 	editorPreferencesInitialValue,
@@ -276,6 +277,7 @@ export function SetupStep({ fields, onDone }) {
 						}
 					/>
 				))}
+				<BrowserNotificationSubscription />
 			</div>
 			<div className="prc-wp-admin-tours-welcome__actions">
 				<Button

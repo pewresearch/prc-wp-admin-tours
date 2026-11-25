@@ -119,6 +119,18 @@ class Welcome {
 	}
 
 	/**
+	 * Whether the splash will open its setup step: a setup field is incomplete and the snooze has passed.
+	 *
+	 * Mirrors `welcomeNeedsSetup()` in `src/screen.js`.
+	 *
+	 * @param array<string, mixed> $payload Localized welcome payload from `payload()`.
+	 */
+	public static function setup_is_due( array $payload ): bool {
+		return array() !== ( $payload['setupFields'] ?? array() )
+			&& (int) ( $payload['now'] ?? 0 ) >= (int) ( $payload['setupSnoozedUntil'] ?? 0 );
+	}
+
+	/**
 	 * Capability-gated start actions.
 	 *
 	 * @return array<int, array<string, string>>

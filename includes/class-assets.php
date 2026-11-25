@@ -89,6 +89,15 @@ class Assets {
 			true
 		);
 
+		$welcome = Welcome::payload();
+
+		// Only the welcome setup step subscribes the browser to push, so load the Firebase SDK only when that step will open. Restart Onboarding drops the stored snooze, so a manual restart still passes this check.
+		if ( in_array( Welcome::TOUR_ID, array_column( $tours, 'id' ), true ) && Welcome::setup_is_due( $welcome ) ) {
+			wp_enqueue_script( 'firebase' );
+			wp_add_inline_script( 'firebase', 'window.fcm.userId=' . (int) get_current_user_id() . ';' );
+		}
+		wp_enqueue_script( 'wp-api-fetch' );
+
 		wp_localize_script(
 			$handle,
 			'prcWpAdminTours',
@@ -96,7 +105,7 @@ class Assets {
 				'tours'    => $tours,
 				'progress' => Progress::for_tours( (int) get_current_user_id(), $tours ),
 				'screen'   => Screen::current(),
-				'welcome'  => Welcome::payload(),
+				'welcome'  => $welcome,
 				'training' => self::training_payload( $this->training_modules, $tours, (int) get_current_user_id() ),
 				'restUrl'  => rest_url( 'prc-api/v3/wp-admin-tours/progress' ),
 				'nonce'    => wp_create_nonce( 'wp_rest' ),
