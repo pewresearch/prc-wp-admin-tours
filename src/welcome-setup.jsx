@@ -3,7 +3,7 @@
  */
 import apiFetch from '@wordpress/api-fetch';
 import { Button, TextControl } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
@@ -215,9 +215,22 @@ export function SetupStep({ fields, onDone }) {
 	);
 	const [errors, setErrors] = useState({});
 	const [saving, setSaving] = useState(false);
+	const formRef = useRef(null);
 	const savedFields = fields.filter(
 		(field) => undefined !== values[field.id]
 	);
+
+	// The modal scrolls, so the error can sit above the visible part.
+	useEffect(() => {
+		if (Object.keys(errors).length === 0) {
+			return;
+		}
+		formRef.current
+			?.querySelector(
+				'.prc-wp-admin-tours-welcome__field-status.is-error'
+			)
+			?.scrollIntoView({ block: 'center' });
+	}, [errors]);
 
 	const save = async (event) => {
 		event.preventDefault();
@@ -258,7 +271,11 @@ export function SetupStep({ fields, onDone }) {
 	};
 
 	return (
-		<form className="prc-wp-admin-tours-welcome__setup" onSubmit={save}>
+		<form
+			ref={formRef}
+			className="prc-wp-admin-tours-welcome__setup"
+			onSubmit={save}
+		>
 			<p className="prc-wp-admin-tours-welcome__prompt">
 				{__('Finish setting up your account', 'prc-wp-admin-tours')}
 			</p>

@@ -1,7 +1,7 @@
 /**
  * WordPress Dependencies
  */
-import { Button } from '@wordpress/components';
+import { Button, Modal } from '@wordpress/components';
 import { createRoot, useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
@@ -13,16 +13,8 @@ import { getSetupFields, SetupStep } from './welcome-setup';
 import './welcome.scss';
 
 const ROOT_ID = 'prc-wp-admin-tours-welcome';
-const TITLE_ID = 'prc-wp-admin-tours-welcome-title';
-const EXIT_MS = 380;
 
 let welcomeRoot = null;
-
-function prefersReducedMotion() {
-	return Boolean(
-		window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
-	);
-}
 
 function getWelcomeActions() {
 	const actions = window.prcWpAdminTours?.welcome?.actions;
@@ -44,76 +36,32 @@ function getFocusable(root) {
 	).filter((node) => !node.hasAttribute('disabled'));
 }
 
-function waitForExit(node) {
-	return new Promise((resolve) => {
-		if (!node || prefersReducedMotion()) {
-			resolve();
-			return;
-		}
-		node.classList.add('is-leaving');
-		let settled = false;
-		const done = () => {
-			if (settled) {
-				return;
-			}
-			settled = true;
-			node.removeEventListener('animationend', done);
-			resolve();
-		};
-		node.addEventListener('animationend', done);
-		window.setTimeout(done, EXIT_MS);
-	});
-}
-
-function setAdminInert(inert) {
-	const wrap = document.getElementById('wpwrap');
-	if (!wrap) {
-		return;
-	}
-	if (inert) {
-		wrap.setAttribute('inert', '');
-		wrap.setAttribute('aria-hidden', 'true');
-		return;
-	}
-	wrap.removeAttribute('inert');
-	wrap.removeAttribute('aria-hidden');
-}
-
 function SplashLogo() {
 	const logoUrl = window.prcWpAdminTours?.welcome?.logoUrl || '';
-	const logoDarkUrl = window.prcWpAdminTours?.welcome?.logoDarkUrl || '';
-	if (!logoUrl && !logoDarkUrl) {
+	if (!logoUrl) {
 		return null;
 	}
 
 	return (
-		<picture>
-			{logoDarkUrl ? (
-				<source
-					media="(prefers-color-scheme: dark)"
-					srcSet={logoDarkUrl}
-				/>
-			) : null}
-			<img
-				className="prc-wp-admin-tours-welcome__logo"
-				src={logoUrl || logoDarkUrl}
-				alt={__('Pew Research Center', 'prc-wp-admin-tours')}
-				width="280"
-				height="42"
-			/>
-		</picture>
+		<img
+			className="prc-wp-admin-tours-welcome__logo"
+			src={logoUrl}
+			alt={__('Pew Research Center', 'prc-wp-admin-tours')}
+			width="187"
+			height="28"
+		/>
 	);
 }
 
 function WelcomeSplash({ tour, onDismissed }) {
-	const dialogRef = useRef(null);
-	const exitIntentRef = useRef(null);
+	const bodyRef = useRef(null);
 	const actions = getWelcomeActions();
+	const exitIntentRef = useRef(null);
 	const [setupFields] = useState(() => getSetupFields());
 	const [step, setStep] = useState(() =>
 		setupFields.length > 0 ? 'setup' : 'actions'
 	);
-	// A ref because the Escape handler is bound once on mount.
+	const [closing, setClosing] = useState(false);
 	const setupIncompleteRef = useRef(setupFields.length > 0);
 	const firstStepRef = useRef(true);
 
@@ -122,55 +70,25 @@ function WelcomeSplash({ tour, onDismissed }) {
 			firstStepRef.current = false;
 			return;
 		}
-		getFocusable(dialogRef.current)[0]?.focus();
+		getFocusable(bodyRef.current)[0]?.focus();
 	}, [step]);
 
+	// Without a handler on the overlay, a click on the backdrop drops focus to
+	// <body>, where Modal no longer hears Escape or traps Tab.
 	useEffect(() => {
-		setAdminInert(true);
-		const dialog = dialogRef.current;
-		const ownerDocument = dialog?.ownerDocument;
-		const previouslyFocused = ownerDocument?.activeElement;
-		getFocusable(dialog)[0]?.focus();
-
-		const onKeyDown = (event) => {
-			if (event.key === 'Escape') {
+		const overlay = bodyRef.current?.closest(
+			'.components-modal__screen-overlay'
+		);
+		const keepFocus = (event) => {
+			if (event.target === overlay) {
 				event.preventDefault();
-				void handleSkip();
-				return;
-			}
-			const focusable = getFocusable(dialog);
-			if (event.key !== 'Tab' || focusable.length === 0) {
-				return;
-			}
-			const first = focusable[0];
-			const last = focusable[focusable.length - 1];
-			const active = ownerDocument?.activeElement;
-			if (event.shiftKey && active === first) {
-				event.preventDefault();
-				last.focus();
-			} else if (!event.shiftKey && active === last) {
-				event.preventDefault();
-				first.focus();
 			}
 		};
-
-		dialog?.addEventListener('keydown', onKeyDown);
-		return () => {
-			dialog?.removeEventListener('keydown', onKeyDown);
-			setAdminInert(false);
-			if (
-				previouslyFocused &&
-				typeof previouslyFocused.focus === 'function'
-			) {
-				previouslyFocused.focus();
-			}
-		};
-		// handleSkip is stable for this mount.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
+		overlay?.addEventListener('pointerdown', keepFocus);
+		return () => overlay?.removeEventListener('pointerdown', keepFocus);
 	}, []);
 
-	const leave = async (afterLeave) => {
-		await waitForExit(dialogRef.current);
+	const leave = (afterLeave) => {
 		unmountWelcome();
 		afterLeave?.();
 	};
@@ -180,6 +98,10 @@ function WelcomeSplash({ tour, onDismissed }) {
 			return;
 		}
 		exitIntentRef.current = 'skip';
+		// Modal ends its exit animation before it calls onRequestClose, so it
+		// would fade back in during the save. Keep it mounted but hidden: the
+		// splash must stay in the DOM until the progress is stored.
+		setClosing(true);
 		try {
 			await saveProgress({
 				tourId: tour.id,
@@ -189,7 +111,7 @@ function WelcomeSplash({ tour, onDismissed }) {
 		} catch {
 			// Still close so the user is not trapped.
 		}
-		await leave(onDismissed);
+		leave(onDismissed);
 	};
 
 	const handleAction = async (url) => {
@@ -218,89 +140,85 @@ function WelcomeSplash({ tour, onDismissed }) {
 			}
 			return;
 		}
-		await waitForExit(dialogRef.current);
-		if (exitIntentRef.current !== 'action') {
-			return;
-		}
 		window.location.assign(url);
 	};
 
-	const welcomeActions = actions.map((action) => ({
-		...action,
-		onClick: handleAction,
-	}));
+	// Modal calls onRequestClose without an event when another Modal opens.
+	// That is not a choice by the user, so close without saving progress.
+	const handleRequestClose = (event) => {
+		if (event) {
+			void handleSkip();
+			return;
+		}
+		if (!exitIntentRef.current) {
+			leave();
+		}
+	};
 
 	return (
-		<div
-			ref={dialogRef}
+		<Modal
 			className="prc-wp-admin-tours-welcome"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby={TITLE_ID}
+			contentLabel={__('PRC Platform Onboarding', 'prc-wp-admin-tours')}
+			icon={<SplashLogo />}
+			size="medium"
+			overlayClassName={closing ? 'is-closing' : undefined}
+			onRequestClose={handleRequestClose}
+			shouldCloseOnClickOutside={false}
+			focusOnMount="firstContentElement"
 		>
-			<div className="prc-wp-admin-tours-welcome__inner">
-				<SplashLogo />
-				<WelcomeBodyWithActions
-					actions={welcomeActions}
-					step={step}
-					setupFields={setupFields}
-					onSetupDone={(remaining) => {
-						setupIncompleteRef.current = remaining.length > 0;
-						if (actions.length === 0) {
-							void handleSkip();
-							return;
-						}
-						setStep('actions');
-					}}
-				/>
-				<Button
-					className="prc-wp-admin-tours-welcome__skip"
-					variant="link"
-					onClick={handleSkip}
-				>
-					{__('Skip for now', 'prc-wp-admin-tours')}
-				</Button>
+			<div ref={bodyRef} className="prc-wp-admin-tours-welcome__body">
+				<p className="prc-wp-admin-tours-welcome__tagline">
+					{__('PRC Platform Onboarding', 'prc-wp-admin-tours')}
+				</p>
+				{'setup' === step ? (
+					<SetupStep
+						fields={setupFields}
+						onDone={(remaining) => {
+							setupIncompleteRef.current = remaining.length > 0;
+							if (actions.length === 0) {
+								void handleSkip();
+								return;
+							}
+							setStep('actions');
+						}}
+					/>
+				) : null}
+				{'actions' === step && actions.length > 0 ? (
+					<>
+						<p className="prc-wp-admin-tours-welcome__prompt">
+							{__(
+								'Where do you want to start?',
+								'prc-wp-admin-tours'
+							)}
+						</p>
+						<div className="prc-wp-admin-tours-welcome__actions">
+							{actions.map((action, index) => (
+								<Button
+									key={action.id || action.url}
+									className="prc-wp-admin-tours-welcome__action"
+									variant={
+										index === 0 ? 'primary' : 'secondary'
+									}
+									__next40pxDefaultSize
+									onClick={() => handleAction(action.url)}
+								>
+									{action.label}
+								</Button>
+							))}
+						</div>
+					</>
+				) : null}
+				<div className="prc-wp-admin-tours-welcome__footer">
+					<Button
+						variant="tertiary"
+						__next40pxDefaultSize
+						onClick={handleSkip}
+					>
+						{__('Skip for now', 'prc-wp-admin-tours')}
+					</Button>
+				</div>
 			</div>
-		</div>
-	);
-}
-
-function WelcomeBodyWithActions({ actions, step, setupFields, onSetupDone }) {
-	return (
-		<>
-			<h1 id={TITLE_ID} className="prc-wp-admin-tours-welcome__title">
-				{__('PRC Platform', 'prc-wp-admin-tours')}
-			</h1>
-			<p className="prc-wp-admin-tours-welcome__tagline">
-				{__('WordPress, at enterprise scale.', 'prc-wp-admin-tours')}
-			</p>
-			{'setup' === step ? (
-				<SetupStep fields={setupFields} onDone={onSetupDone} />
-			) : null}
-			{'actions' === step && actions.length > 0 ? (
-				<>
-					<p className="prc-wp-admin-tours-welcome__prompt">
-						{__(
-							'Where do you want to start?',
-							'prc-wp-admin-tours'
-						)}
-					</p>
-					<div className="prc-wp-admin-tours-welcome__actions">
-						{actions.map((action, index) => (
-							<Button
-								key={action.id || action.url}
-								className="prc-wp-admin-tours-welcome__action"
-								variant={index === 0 ? 'primary' : 'secondary'}
-								__next40pxDefaultSize
-								onClick={() => action.onClick(action.url)}
-							>
-								{action.label}
-							</Button>
-						))}
-					</div>
-				</>
-			) : null}
-		</>
+		</Modal>
 	);
 }
 
@@ -310,7 +228,6 @@ export function unmountWelcome() {
 		welcomeRoot = null;
 	}
 	document.getElementById(ROOT_ID)?.remove();
-	setAdminInert(false);
 }
 
 export function mountWelcome(tour, { onDismissed } = {}) {

@@ -48,8 +48,9 @@ class Welcome {
 				},
 				'show_in_rest'      => array(
 					'schema' => array(
-						'type'  => 'array',
-						'items' => array( 'type' => 'string' ),
+						'type'    => 'array',
+						'items'   => array( 'type' => 'string' ),
+						'context' => array( 'edit' ),
 					),
 				),
 			)
@@ -108,7 +109,6 @@ class Welcome {
 
 		return array(
 			'logoUrl'           => content_url( 'images/logos/primary-light.svg' ),
-			'logoDarkUrl'       => content_url( 'images/logos/primary-white.svg' ),
 			'actions'           => self::actions(),
 			'setupFields'       => Setup_Fields::for_user( wp_get_current_user() ),
 			'setupSnoozedUntil' => (int) ( $progress['snoozedUntil'] ?? 0 ),
